@@ -1,0 +1,16 @@
+{
+  "rootDir": ".",
+  "testRegex": ".*\\.spec\\.ts$",
+  "testPathIgnorePatterns": [
+    "/node_modules/",
+    "financial.integration.spec.ts",
+    "trading.integration.spec.ts",
+    "provisioning.integration.spec.ts",
+    "ledger.integration.spec.ts",
+    "database-replica-set.integration.spec.ts",
+    "database-schemas.integration.spec.ts"
+  ],
+  "transform": { "^.+\\.(t|j)s$": "ts-jest" },
+  "testEnvironment": "node",
+  "testTimeout": 30000
+}

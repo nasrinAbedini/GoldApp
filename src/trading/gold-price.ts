@@ -1,0 +1,1 @@
+export const GOLD_PRICE_PER_GRAM = "95000000";
