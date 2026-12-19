@@ -1,75 +1,132 @@
-# Bezix Wallet Backend
+## نحوه راه‌اندازی و اجرای پروژه
 
-NestJS and TypeScript wallet backend using MongoDB transactions on a replica set. MongoDB is the application database. Monetary balances and ledger amounts use BSON `Decimal128`; application comparisons use fixed scale `BigInt` helpers.
+### پیش‌نیازها
 
-## Architecture
+- Docker
+- Docker Compose
+- Git
 
-The active modules include Users, Wallet, Ledger, Idempotency, and read-only Reconciliation. Phase 2 user provisioning creates canonical IRR and GOLD wallets atomically. `LedgerService.recordTransaction` appends canonical Decimal128 entries inside the caller's MongoDB transaction and validates balanced debit/credit totals independently per asset. Existing legacy IRR/USDT wallet operations retain their compatibility ledger writer. Database transactions require a writable replica-set member.
+### دریافت پروژه
 
-The reconciliation endpoint compares canonical IRR/GOLD and legacy IRR/USDT wallet balances with ledger-derived available and reserved balances. It uses exact decimal arithmetic, includes wallet-only and ledger-only pairs, and performs no writes or automatic corrections. A positive canonical available balance without an opening-balance credit is explicitly marked `MISSING_OPENING_BALANCE`.
+```bash
+git clone git@github.com:nasrinAbedini/GoldApp.git
+cd GoldApp
+```
 
-## Start locally
+### تنظیم متغیرهای محیطی
+
+فایل نمونه تنظیمات را کپی کنید:
 
 ```bash
 cp .env.example .env
-docker compose up -d --build
 ```
 
-API documentation is available at `http://localhost:3000/docs`.
+مقادیر موردنیاز را در فایل `.env` تنظیم کنید.
 
-## Configuration
+به‌خصوص مقدار `MANAGER_TOKEN` باید با یک مقدار تصادفی و محرمانه جایگزین شود.
 
-See `.env.example`. The application uses `MONGODB_URI`, optional `MONGODB_DATABASE`, and `MANAGER_TOKEN`.
-
-`INITIAL_USERS` is a JSON array used by the repeatable seed command. Each entry supplies a stable UUID, name, and decimal-string IRR/GOLD available balances. Copy the example values and replace the sample identity before running:
+### اجرای سرویس‌ها
 
 ```bash
-npm run seed
+sudo docker compose up -d --build
 ```
 
-The seed creates missing users and wallets in per-user transactions. Re-running it does not overwrite existing wallet balances.
-
-Input DTOs are under feature `dto/input/` directories and output DTOs under `dto/output/`. Jest has separate unit and integration configurations.
-
-## Tests
-
-Database integration tests run only against the dedicated `mongo-test` replica set at `mongodb://mongo-test:27017/bezix_wallet_test?replicaSet=rs0`. The test suites reject missing or non-test URIs. They never use the application `mongo` service. The replica set is started and initialized by its Compose health check; `test-runner` waits for it to become healthy.
+بررسی وضعیت سرویس‌ها:
 
 ```bash
-docker compose --profile test build test-runner
-docker compose --profile test run --rm test-runner npm run test:all
+sudo docker compose ps
 ```
 
-`test-runner` starts `mongo-test` and waits for its replica-set health check. To run a narrower suite, use `docker compose --profile test run --rm test-runner npm run test:unit`, `... npm run test:integration`, or `... npm run test:financial-integration`. `npm run test:unit` runs unit tests; `npm run test:integration` runs schema, database, provisioning, and ledger replica-set tests; `npm run test:financial-integration` runs financial and reconciliation replica-set tests; `npm run test:all` runs every `*.spec.ts` test exactly once. No end-to-end test files are currently present. These commands do not remove or recreate MongoDB volumes. The application liveness and MongoDB readiness endpoints are `GET /health/live` and `GET /health/ready`.
-
-## API endpoints
-
-| Method | Endpoint                           | Description                                    |
-| ------ | ---------------------------------- | ---------------------------------------------- |
-| GET    | `/wallets/:userId`                 | Read IRR and GOLD available/reserved balances  |
-| GET    | `/wallets/:userId/ledger`          | Read ledger history                            |
-| POST   | `/users`                           | Provision a user and their IRR/GOLD wallets    |
-| GET    | `/users/:userId/wallets`           | Read both canonical wallets                    |
-| GET    | `/users/:userId/wallets/:asset`    | Read one canonical wallet (`IRR` or `GOLD`)    |
-| POST   | `/internal/adjustments`            | Apply an idempotent wallet adjustment          |
-| GET    | `/internal/reconciliation/wallets` | Read-only wallet and ledger discrepancy report |
-| POST   | `/orders/buy`                      | Buy a GOLD quantity at the server-controlled IRR price |
-| POST   | `/orders/sell`                     | Sell a GOLD quantity at the server-controlled IRR price |
-| GET    | `/orders/:orderId?userId=:userId`  | Read an order status and state transitions     |
-
-Both trading requests accept only `userId` and a positive decimal-string
-`goldAmount` in grams. BUY and SELL use the shared fixed price
-`95000000` IRR per gram; clients cannot provide a price or an IRR amount.
-Each request requires exactly one `Idempotency-Key` header.
+### اجرای Seed
 
 ```bash
-curl -X POST http://localhost:3000/orders/buy \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: buy-001' \
-  -d '{"userId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","goldAmount":"0.01"}'
-
-curl -X POST http://localhost:3000/orders/sell \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: sell-001' \
-  -d '{"userId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","goldAmount":"0.01"}'
+sudo docker compose exec app npm run seed
 ```
+
+### دسترسی به API
+
+- Swagger: http://localhost:3000/docs
+- Liveness: http://localhost:3000/health/live
+- Readiness: http://localhost:3000/health/ready
+
+### اجرای تست‌ها
+
+تست‌های واحد:
+
+```bash
+sudo docker compose --profile test run --rm test-runner npm run test:unit
+```
+
+تست‌های یکپارچه:
+
+```bash
+sudo docker compose --profile test run --rm test-runner npm run test:integration
+```
+
+تست‌های مالی:
+
+```bash
+sudo docker compose --profile test run --rm test-runner npm run test:financial-integration
+```
+
+اجرای مجموعه تست‌ها:
+
+```bash
+sudo docker compose --profile test run --rm test-runner npm run test:all
+```
+
+##  وضعیت فنی، تصمیم‌های معماری و محدودیت‌ها
+
+### ۱. دامنه پیاده‌سازی
+
+این پروژه با تمرکز بر صحت مالی (Financial Correctness)، سازگاری داده‌ها (Data Consistency) و قابلیت اطمینان در شرایط خطا (Reliability) طراحی و پیاده‌سازی شده است.
+
+اولویت‌های اصلی در تصمیم‌گیری‌های فنی عبارت بوده‌اند از:
+
+- جلوگیری از ایجاد موجودی غیرواقعی و تراکنش‌های مالی تکراری.
+- حفظ سازگاری بین موجودی کیف پول و دفتر کل.
+- تضمین اتمیک بودن تغییرات مالی.
+- مدیریت درخواست‌های هم‌زمان در چند نمونه از برنامه.
+- تعیین تکلیف سفارش‌هایی که نتیجه اجرای آن‌ها نزد تأمین‌کننده مشخص نیست.
+- امکان بازیابی عملیات پس از قطع ارتباط یا راه‌اندازی مجدد برنامه.
+
+### ۲. تصمیم‌های معماری کلیدی
+
+**مدیریت تراکنش‌های مالی**
+
+تمام تغییرات مرتبط با موجودی کیف پول و ثبت رویدادهای دفتر کل در محدوده تراکنش MongoDB انجام می‌شوند. هدف، جلوگیری از ثبت ناقص عملیات مالی و حفظ سازگاری بین Wallet و Ledger است.
+
+**مدل حسابداری**
+
+برای ثبت عملیات مالی از ساختار دوطرفه دفتر کل استفاده شده است. جابه‌جایی موجودی بین حساب‌های قابل استفاده، رزروشده و حساب‌های طرف مقابل به‌صورت رویدادهای مالی مستقل ثبت می‌شود.
+
+**دقت محاسبات مالی**
+
+برای جلوگیری از خطاهای ممیز شناور، محاسبات مالی با نمایش اعشاری دقیق و بدون اتکا به JavaScript Number انجام می‌شوند.
+
+**Idempotency**
+
+برای درخواست‌های مالی از کلید Idempotency استفاده شده است تا ارسال مجدد یک درخواست باعث اجرای مجدد اثر مالی آن نشود. استفاده مجدد از یک کلید با ورودی متفاوت نیز باید به‌عنوان تعارض درخواست مدیریت شود.
+
+**مدیریت سفارش‌های نامشخص**
+
+فراخوانی تأمین‌کننده خارج از تراکنش دیتابیس انجام می‌شود. در صورت نامشخص بودن نتیجه فراخوانی، رزرو مالی حفظ شده و تعیین تکلیف سفارش از طریق استعلام و فرایند بازیابی انجام می‌شود.
+
+**کنترل هم‌زمانی**
+
+برای جلوگیری از خرج شدن بیش از موجودی واقعی، تغییر موجودی با شرط‌های اتمیک و کنترل تراکنش انجام می‌شود. صحت این رفتار باید در آزمون‌های یکپارچه روی MongoDB Replica Set نیز تأیید شود.
+
+
+### ۴. وضعیت اعتبارسنجی
+
+در ارزیابی این پروژه، میان پیاده‌سازی قابلیت، وجود تست و اجرای موفق تست تفاوت در نظر گرفته شده است.
+
+وضعیت هر آزمون باید بر اساس شواهد اجرای واقعی گزارش شود:
+
+- تست‌های واحد (Unit Tests)
+- تست‌های یکپارچه (Integration Tests)
+- تست‌های مالی (Financial Tests)
+- تست‌های هم‌زمانی (Concurrency Tests)
+- تست‌های بازیابی پس از خرابی (Recovery Tests)
+- تست‌های کارایی (Performance Tests)
+
